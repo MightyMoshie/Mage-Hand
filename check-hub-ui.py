@@ -14,6 +14,9 @@ with sync_playwright() as p:
         launch['executable_path']=os.environ['PHONE_REMOTE_CHROMIUM']
     browser=p.chromium.launch(**launch)
     context=browser.new_context(**p.devices['iPhone 13'])
+    status={'ok':True,'available':True,'status':'Power: Off\nBrightness: 30% (140 lm)\nTemperature: 2700K'}
+    context.route('**/devices/*/status',lambda route:route.fulfill(json=status))
+    context.route('**/light/status',lambda route:route.fulfill(json=status))
     context.add_init_script("var token='native token'; var gridEl='native grid';")
     page=context.new_page(); errors=[]
     page.on('pageerror',lambda error:errors.append(str(error)))
@@ -27,6 +30,8 @@ with sync_playwright() as p:
     page.locator('#results .result button').first.tap()
     tile=page.locator('#grid div.tile').filter(has=page.locator('h2',has_text='Litra Beam'))
     page.wait_for_function("() => document.querySelectorAll('#grid div.tile').length===1")
+    page.wait_for_function("() => document.querySelector('input[data-light-field=brightness]').value==='30'")
+    assert tile.locator('input[data-light-field=temperature_k]').input_value()=='2700'
     with page.expect_response(lambda r:r.url.endswith('/command')) as response:
         tile.get_by_role('button',name='On',exact=True).tap()
     assert response.value.status==200
@@ -43,6 +48,8 @@ with sync_playwright() as p:
     page.locator('#pad').wait_for()
     assert parse_qs(urlsplit(page.url).query)['token']==[token]
     page.locator('#light').wait_for(state='visible')
+    page.wait_for_function("() => document.querySelector('#brightness').value==='30'")
+    assert page.locator('#temp').input_value()=='2700'
     with page.expect_response(lambda r:r.url.endswith('/light')) as response:
         page.locator('#light-on').tap()
     assert response.value.status==200

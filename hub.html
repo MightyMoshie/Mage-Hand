@@ -106,6 +106,7 @@ async function refreshStatus(d, stateEl) {
     const r = await api('/devices/' + encodeURIComponent(d.id) + '/status');
     if (r.status === 200 && r.data.ok && r.data.status) {
       stateEl.textContent = r.data.status;
+      updateSliders(stateEl.closest('.tile'), r.data.status);
     } else if (r.data && r.data.error) {
       stateEl.textContent = r.data.error;
     }
@@ -119,7 +120,10 @@ async function sendCommand(d, body, stateEl) {
     const r = await api('/devices/' + encodeURIComponent(d.id) + '/command',
                         { method: 'POST', body: JSON.stringify(body) });
     if (r.status === 200 && r.data.ok) {
-      if (r.data.status) stateEl.textContent = r.data.status;
+      if (r.data.status) {
+        stateEl.textContent = r.data.status;
+        updateSliders(stateEl.closest('.tile'), r.data.status);
+      }
       else refreshStatus(d, stateEl);
     } else {
       stateEl.textContent = (r.data && r.data.error) || 'Command failed.';
@@ -129,15 +133,32 @@ async function sendCommand(d, body, stateEl) {
   }
 }
 
+function updateSliders(root, status) {
+  if (!root) return;
+  for (const [field, pattern, unit] of [
+    ['brightness', /Brightness:\s*(\d+)%/i, '%'],
+    ['temperature_k', /Temperature:\s*(\d+)\s*K/i, ' K']
+  ]) {
+    const match = status.match(pattern);
+    const slider = root.querySelector('input[data-light-field="'+field+'"]');
+    const output = root.querySelector('b[data-light-field="'+field+'"]');
+    if (!match || !slider || slider.matches(':active')) continue;
+    slider.value = Math.max(Number(slider.min), Math.min(Number(slider.max), Number(match[1])));
+    output.textContent = slider.value + unit;
+  }
+}
+
 function sliderRow(d, stateEl, label, field, min, max, step, value, unit) {
   const wrap = el('div');
   const lab = el('div', 'slider-label');
   lab.appendChild(el('span', null, label));
   const val = el('b', null, value + unit);
+  val.dataset.lightField = field;
   lab.appendChild(val);
   wrap.appendChild(lab);
   const slider = el('input');
   slider.type = 'range';
+  slider.dataset.lightField = field;
   slider.min = min; slider.max = max; slider.step = step; slider.value = value;
   // Label updates live while dragging; the command goes out on release
   // (change), so a drag sends one request instead of dozens.

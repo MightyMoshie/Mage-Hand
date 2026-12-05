@@ -695,6 +695,16 @@ const tempValEl = document.getElementById('temp-val');
 
 function showLightStatus(text) {
   lightStatusEl.textContent = text;
+  const brightness = text.match(/Brightness:\s*(\d+)%/i);
+  const temperature = text.match(/Temperature:\s*(\d+)\s*K/i);
+  if (brightness && !brightnessEl.matches(':active')) {
+    brightnessEl.value = Math.max(0, Math.min(100, Number(brightness[1])));
+    brightnessValEl.textContent = brightnessEl.value + '%';
+  }
+  if (temperature && !tempEl.matches(':active')) {
+    tempEl.value = Math.max(2700, Math.min(6500, Number(temperature[1])));
+    tempValEl.textContent = tempEl.value + ' K';
+  }
 }
 
 async function refreshLightStatus() {

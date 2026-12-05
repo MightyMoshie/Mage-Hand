@@ -36,7 +36,8 @@ configure HTTPS hosting; a private proxy to loopback must already be set up.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for branches/review and
 [the integration handoff](docs/INTEGRATION_HANDOFF.md) for Muse's test/deployment
-checklist. These changes have not replaced the existing Debian installation.
+checklist. For the USB `046d:c901` Beam, use the optional
+[litra-rs adapter and access instructions](docs/USB_LITRA.md).
 
 No app install needed: a Python server on the PC serves a phone web page
 and injects mouse/keyboard events. Open the page in the phone browser.
@@ -259,9 +260,14 @@ light and registry, and runs the browser suites. Set `PHONE_REMOTE_CHROMIUM` if
 using an existing Chromium executable. Do not aim the individual browser scripts
 at a production instance; use this isolated runner.
 
-Real Litra hardware has not been tested on this Debian PC: `litra-ctl` and the
-optional `bleak` scanner are absent, and the light is on another machine or not
-connected yet. CLI discovery was checked against the upstream implementation:
+Follow-up hardware validation on December 5 passed: the USB `046d:c901` Litra
+Beam was discovered and registered through the hub, and power, brightness, and
+temperature commands were confirmed by independent USB read-back. Its original
+state was restored. The maintained `litra-rs` v3.3.0 driver is used through
+`tools/litra-rs-ctl.py`; the default Go driver selects a different product ID.
+All 20 native Wayland input checks also passed on the activated service.
+The optional `bleak` scanner remains absent, and physical phone-to-PC BLE
+stability remains unresolved. CLI discovery was checked against its upstream implementation:
 https://github.com/jslay88/go-litra-beam/blob/main/cmd/litra-ctl/main.go
 
 - **On the Debian box (Oct 30, per the changelog):** 15 native Wayland

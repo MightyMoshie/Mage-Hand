@@ -350,7 +350,8 @@ def make_hub_handler(input_handler, token, light, registry):
                          "error": "light not configured"}))
                     return
                 try:
-                    status = light.status()
+                    with lock:
+                        status = light.status()
                 except RuntimeError as exc:
                     self._send(502, json.dumps(
                         {"ok": False, "available": True,
@@ -389,7 +390,8 @@ def make_hub_handler(input_handler, token, light, registry):
                          "error": "light not configured"}))
                     return
                 try:
-                    status = dev_light.status()
+                    with lock:
+                        status = dev_light.status()
                 except RuntimeError as exc:
                     self._send(502, json.dumps(
                         {"ok": False, "available": True,

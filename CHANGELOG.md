@@ -1,5 +1,28 @@
 # Phone Remote change log
 
+## USB Litra validation — December 5, 2026
+
+Pulled merged main at 28a4729 and reran the complete software suite. Real
+hardware then exposed a missing path: the connected USB Beam is `046d:c901`,
+while the documented Go driver selects `046d:b901`.
+
+- Added `tools/litra-rs-ctl.py`, a compatibility adapter for maintained litra-rs
+  USB control. It preserves the existing CLI/API shape, targets exactly one
+  Beam serial, keeps the existing percentage-to-lumens scale, and verifies
+  changes by read-back. Seven hardware-free adapter tests cover these rules.
+- Added a c901-only uaccess rule. No Bluetooth pairing is required for USB.
+- Serialized light status and writes together, independently of input traffic.
+- Updated both light panels to reflect actual status values in their sliders,
+  with browser regressions using non-default light settings.
+- Activated the merged application plus this USB adapter using a reversible
+  user-service override. The token and private HTTP/HTTPS links were retained.
+- Physical hub API discovery/registration, on/off, brightness, and temperature
+  passed with independent USB read-back. Restored the initial off/140 lm/2700 K
+  state. All 20 native Wayland input checks passed on the updated service.
+
+Bluetooth protocol and simulated browser tests pass, but this USB validation
+does not establish physical phone-to-PC Bluetooth reliability.
+
 ## Hub / Debian controls integration — December 5, 2026
 
 Prepared on `codex/hub-litra-integration` from `322fbaa`; Muse can review and

@@ -2,6 +2,11 @@
 
 Prepared December 5, 2026 for the user and Muse.
 
+Follow-up: merged main at 28a4729 was tested on the actual Debian PC. USB light
+and all 20 native input checks now pass using the additional compatibility
+adapter described in [USB_LITRA.md](USB_LITRA.md). The remaining hardware limits
+below describe the original integration handoff, before this follow-up.
+
 Base: `322fbaae030c0034133d5d7bc37ff4933784fe44` on `main`.
 Branch: `codex/hub-litra-integration`.
 

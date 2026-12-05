@@ -1,0 +1,2 @@
+# Grant the active desktop session access to the USB Logitech Litra Beam only.
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="046d", ATTRS{idProduct}=="c901", TAG+="uaccess"
