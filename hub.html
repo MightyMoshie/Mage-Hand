@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Mage Hand</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; min-height: 100%; overscroll-behavior: none; }
+  body { background: #111; color: #eee; font-family: -apple-system, sans-serif;
+         display: flex; flex-direction: column; }
+  header { padding: 14px 16px 4px; }
+  header h1 { margin: 0; font-size: 22px; }
+  header p { margin: 4px 0 0; font-size: 13px; color: #888; }
+  #status { padding: 8px 16px; font-size: 14px; }
+  #status.ok { color: #7dffa8; }
+  #status.bad { color: #ff7d7d; }
+  #grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 10px 12px; }
+  .tile { background: #222; border: 1px solid #444; border-radius: 16px;
+          padding: 14px 12px; text-align: left; color: #eee; }
+  .tile h2 { margin: 0 0 4px; font-size: 16px; }
+  .tile .kind { font-size: 12px; color: #888; }
+  .tile .state { font-size: 13px; color: #aaa; margin-top: 8px; white-space: pre-line; }
+  .tile .row { display: flex; gap: 8px; margin-top: 8px; }
+  .tile button { flex: 1; padding: 10px 4px; font-size: 14px; border-radius: 10px;
+                 border: 1px solid #444; background: #2a2a2a; color: #eee;
+                 touch-action: manipulation; }
+  .tile button:active { background: #444; }
+  .tile button.danger { color: #ff9d9d; }
+  .tile input[type=range] { width: 100%; margin: 4px 0 8px; accent-color: #ffd27d; }
+  .slider-label { display: flex; justify-content: space-between; font-size: 12px; color: #aaa; }
+  .slider-label b { color: #eee; font-weight: 600; }
+  a.tile { text-decoration: none; display: block; }
+  #add-tile { display: flex; flex-direction: column; align-items: center; justify-content: center;
+              min-height: 110px; font-size: 15px; color: #aaa; }
+  #add-tile .plus { font-size: 34px; line-height: 1; color: #ffd27d; }
+  #add-tile.prominent { grid-column: 1 / -1; min-height: 140px; }
+  #sheet { display: none; margin: 0 12px 12px; background: #1c1c1c; border: 1px solid #444;
+           border-radius: 16px; padding: 14px 12px; }
+  #sheet h2 { margin: 0 0 8px; font-size: 16px; }
+  #sheet p { font-size: 13px; color: #aaa; margin: 6px 0; }
+  #sheet > button { width: 100%; padding: 12px 4px; font-size: 15px; border-radius: 10px;
+                    border: 1px solid #444; background: #2a2a2a; color: #eee;
+                    touch-action: manipulation; }
+  #sheet > button:active { background: #444; }
+  .result { display: flex; align-items: center; gap: 8px; padding: 10px 0;
+            border-top: 1px solid #333; }
+  .result .info { flex: 1; }
+  .result .name { font-size: 15px; }
+  .result .addr { font-size: 12px; color: #888; }
+  .result button { flex: 0 0 auto; padding: 8px 14px; font-size: 14px; border-radius: 10px;
+                   border: 1px solid #444; background: #2a2a2a; color: #eee;
+                   touch-action: manipulation; }
+  .result button:active { background: #444; }
+  #hint { padding: 0 16px 16px; font-size: 12px; color: #777; }
+</style>
+</head>
+<body>
+<header><h1>Mage Hand</h1><p>Your connections, on this node.</p></header>
+<div id="status">Connecting…</div>
+<div id="grid"></div>
+<div id="sheet">
+  <h2>Add a device</h2>
+  <p>Scanning happens on the node (this PC/Mac) — the phone can't scan Bluetooth itself.</p>
+  <button id="scan">Scan for devices</button>
+  <p id="scan-status"></p>
+  <div id="results"></div>
+  <button id="close-sheet">Done</button>
+</div>
+<div id="hint">Tip: the private link (with the token) is your password; don't share it. Devices must be paired to the node — the phone is only the remote.</div>
+<script>
+const token = new URLSearchParams(location.search).get('token') || '';
+const gridEl = document.getElementById('grid');
+const sheetEl = document.getElementById('sheet');
+const statusEl = document.getElementById('status');
+const scanStatusEl = document.getElementById('scan-status');
+const resultsEl = document.getElementById('results');
+
+function setStatus(ok, msg) {
+  statusEl.textContent = msg;
+  statusEl.className = ok ? 'ok' : 'bad';
+}
+
+async function api(path, opts) {
+  const res = await fetch(path, Object.assign({}, opts, {
+    headers: Object.assign({ 'Content-Type': 'application/json', 'X-Remote-Token': token },
+                           (opts && opts.headers) || {}),
+  }));
+  let data = {};
+  try { data = await res.json(); } catch (e) { /* leave {} */ }
+  return { status: res.status, data: data };
+}
+
+// Build DOM with textContent, never innerHTML: device names come from
+// user input and BLE advertisements, so they must not become markup.
+function el(tag, cls, text) {
+  const n = document.createElement(tag);
+  if (cls) n.className = cls;
+  if (text !== undefined) n.textContent = text;
+  return n;
+}
+
+async function refreshStatus(d, stateEl) {
+  try {
+    const r = await api('/devices/' + encodeURIComponent(d.id) + '/status');
+    if (r.status === 200 && r.data.ok && r.data.status) {
+      stateEl.textContent = r.data.status;
+    } else if (r.data && r.data.error) {
+      stateEl.textContent = r.data.error;
+    }
+  } catch (e) {
+    stateEl.textContent = 'Cannot reach server.';
+  }
+}
+
+async function sendCommand(d, body, stateEl) {
+  try {
+    const r = await api('/devices/' + encodeURIComponent(d.id) + '/command',
+                        { method: 'POST', body: JSON.stringify(body) });
+    if (r.status === 200 && r.data.ok) {
+      if (r.data.status) stateEl.textContent = r.data.status;
+      else refreshStatus(d, stateEl);
+    } else {
+      stateEl.textContent = (r.data && r.data.error) || 'Command failed.';
+    }
+  } catch (e) {
+    stateEl.textContent = 'Cannot reach server.';
+  }
+}
+
+function sliderRow(d, stateEl, label, field, min, max, step, value, unit) {
+  const wrap = el('div');
+  const lab = el('div', 'slider-label');
+  lab.appendChild(el('span', null, label));
+  const val = el('b', null, value + unit);
+  lab.appendChild(val);
+  wrap.appendChild(lab);
+  const slider = el('input');
+  slider.type = 'range';
+  slider.min = min; slider.max = max; slider.step = step; slider.value = value;
+  // Label updates live while dragging; the command goes out on release
+  // (change), so a drag sends one request instead of dozens.
+  slider.addEventListener('input', () => { val.textContent = slider.value + unit; });
+  slider.addEventListener('change', () => {
+    const body = {};
+    body[field] = parseInt(slider.value, 10);
+    sendCommand(d, body, stateEl);
+  });
+  wrap.appendChild(slider);
+  return wrap;
+}
+
+function deviceTile(d) {
+  const tile = el('div', 'tile');
+  tile.appendChild(el('h2', null, d.name));
+  tile.appendChild(el('div', 'kind', d.kind === 'litra' ? 'Litra Beam' : d.kind));
+  const stateEl = el('div', 'state',
+                     d.available ? '' : 'Not available on this node');
+  tile.appendChild(stateEl);
+  if (d.kind === 'litra') {
+    const row = el('div', 'row');
+    const on = el('button', null, 'On');
+    const off = el('button', null, 'Off');
+    on.addEventListener('click', () => sendCommand(d, { action: 'on' }, stateEl));
+    off.addEventListener('click', () => sendCommand(d, { action: 'off' }, stateEl));
+    row.appendChild(on);
+    row.appendChild(off);
+    tile.appendChild(row);
+    tile.appendChild(sliderRow(d, stateEl, 'Brightness', 'brightness', 0, 100, 1, 80, '%'));
+    tile.appendChild(sliderRow(d, stateEl, 'Color temperature', 'temperature_k', 2700, 6500, 100, 5000, ' K'));
+    refreshStatus(d, stateEl);
+  } else {
+    tile.appendChild(el('div', 'state',
+      'No driver yet — this tile can only show the device for now.'));
+  }
+  const rmRow = el('div', 'row');
+  const rm = el('button', 'danger', 'Remove');
+  rm.addEventListener('click', async () => {
+    const r = await api('/devices/' + encodeURIComponent(d.id), { method: 'DELETE' });
+    if (r.status === 200) loadDevices();
+    else setStatus(false, (r.data && r.data.error) || 'Could not remove device.');
+  });
+  rmRow.appendChild(rm);
+  tile.appendChild(rmRow);
+  return tile;
+}
+
+function renderDevices(devices) {
+  gridEl.textContent = '';
+  // "This PC" tile: the touchpad/keyboard remote.
+  const pc = el('a', 'tile');
+  pc.href = '/remote.html?token=' + encodeURIComponent(token);
+  pc.appendChild(el('h2', null, 'This PC'));
+  pc.appendChild(el('div', 'kind', 'Touchpad + keyboard'));
+  pc.appendChild(el('div', 'state', 'Open the remote'));
+  gridEl.appendChild(pc);
+  for (const d of devices) gridEl.appendChild(deviceTile(d));
+  // Add tile: prominent when there is nothing else yet.
+  const add = el('button', 'tile');
+  add.id = 'add-tile';
+  if (devices.length === 0) add.classList.add('prominent');
+  add.appendChild(el('div', 'plus', '+'));
+  add.appendChild(el('div', null, devices.length === 0 ? 'Add your first device' : 'Add'));
+  add.addEventListener('click', () => { sheetEl.style.display = 'block'; });
+  gridEl.appendChild(add);
+}
+
+async function loadDevices() {
+  if (!token) {
+    setStatus(false, 'No token — open the private link from the server.');
+    return;
+  }
+  try {
+    const r = await api('/devices');
+    if (r.status === 200 && r.data.ok) {
+      setStatus(true, 'Connected ✓');
+      renderDevices(r.data.devices || []);
+    } else {
+      setStatus(false, (r.data && r.data.error) || 'Could not load devices.');
+    }
+  } catch (e) {
+    setStatus(false, 'Cannot reach server — is it still running?');
+  }
+}
+
+document.getElementById('scan').addEventListener('click', async () => {
+  scanStatusEl.textContent = 'Scanning… (up to a few seconds)';
+  resultsEl.textContent = '';
+  try {
+    const r = await api('/devices/discover', { method: 'POST', body: '{}' });
+    if (r.status !== 200) {
+      scanStatusEl.textContent = (r.data && r.data.error) || 'Scan failed.';
+      return;
+    }
+    const found = r.data.devices || [];
+    const scanned = r.data.scanned || {};
+    const notes = [];
+    if (scanned.litra === false) {
+      notes.push(scanned.litra_note || scanned.litra_error || 'Litra scan unavailable.');
+    }
+    if (scanned.ble === false) {
+      notes.push(scanned.ble_note || scanned.ble_error || 'BLE scan unavailable.');
+    }
+    scanStatusEl.textContent = (found.length === 0 ? 'Nothing found. ' :
+      'Found ' + found.length + ' device' + (found.length === 1 ? '' : 's') + '. ') +
+      notes.join(' ');
+    for (const f of found) {
+      const row = el('div', 'result');
+      const info = el('div', 'info');
+      info.appendChild(el('div', 'name', f.name));
+      info.appendChild(el('div', 'addr', f.kind + ' · ' + (f.address || 'no address')));
+      row.appendChild(info);
+      const addBtn = el('button', null, 'Add');
+      addBtn.addEventListener('click', async () => {
+        const r2 = await api('/devices', { method: 'POST',
+          body: JSON.stringify({ kind: f.kind, name: f.name, address: f.address || '' }) });
+        if (r2.status === 201) loadDevices();
+        else scanStatusEl.textContent = (r2.data && r2.data.error) || 'Could not add device.';
+      });
+      row.appendChild(addBtn);
+      resultsEl.appendChild(row);
+    }
+  } catch (e) {
+    scanStatusEl.textContent = 'Cannot reach server.';
+  }
+});
+
+document.getElementById('close-sheet').addEventListener('click', () => {
+  sheetEl.style.display = 'none';
+});
+
+loadDevices();
+</script>
+</body>
+</html>
