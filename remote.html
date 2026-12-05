@@ -6,18 +6,55 @@
 <title>Phone Remote</title>
 <style>
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-  html, body { margin: 0; height: 100%; overscroll-behavior: none; }
+  html, body { margin: 0; height: 100%; min-height: 100dvh; overscroll-behavior: none; }
   body { background: #111; color: #eee; font-family: -apple-system, sans-serif;
          display: flex; flex-direction: column; }
   #status { padding: 8px 12px; font-size: 14px; }
   #status.ok { color: #7dffa8; }
   #status.bad { color: #ff7d7d; }
-  #pad { flex: 1; margin: 0 12px; border-radius: 16px; background: #222;
+  #pointer-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 0 12px 8px; font-size: 14px; color: #aaa; }
+  #settings-button { flex: none; padding: 9px 14px; }
+  #settings-summary { font-size: 12px; }
+  .pad-shell { display: flex; flex: 1; min-height: 140px; margin: 0 12px; gap: 8px; }
+  body.screen-map .pad-shell { flex: none; min-height: 0; }
+  body.screen-map #pad { min-height: 0; aspect-ratio: var(--screen-ratio, 16/9); }
+  #scroll-strip { flex: 0 0 44px; display: flex; flex-direction: column; align-items: center;
+    justify-content: space-between; padding: 12px 0; border: 1px solid #555; border-radius: 14px;
+    color: #aaa; background: #292929; touch-action: none; user-select: none;
+    -webkit-user-select: none; -webkit-touch-callout: none; }
+  #scroll-strip.active { border-color: #7dffa8; color: #7dffa8; background: #183025; }
+  #scroll-strip:focus-visible { outline: 2px solid #7dffa8; outline-offset: 2px; }
+  .scroll-grip { width: 18px; height: 40px; border-top: 3px solid currentColor;
+    border-bottom: 3px solid currentColor; background: repeating-linear-gradient(transparent 0 7px, currentColor 7px 9px); opacity: .7; }
+  #pad { order: 1; }
+  .pad-shell.scroll-right #scroll-strip { order: 2; }
+  #settings-dialog { color: #eee; background: #1b1b1b; border: 1px solid #555;
+    border-radius: 18px; width: min(360px, calc(100% - 24px)); max-height: 85dvh; padding: 22px; }
+  #settings-dialog::backdrop { background: #000a; }
+  #settings-dialog h2 { margin: 0 0 20px; font-size: 22px; }
+  #settings-title:focus { outline: none; }
+  #settings-dialog label { display: block; margin: 18px 0 8px; font-size: 15px; }
+  #settings-dialog select { width: 100%; padding: 10px; color: #eee; background: #292929;
+    border: 1px solid #555; border-radius: 9px; font-size: 16px; }
+  #settings-dialog input[type="range"] { width: 100%; accent-color: #7dffa8; }
+  #settings-dialog p { margin: 6px 0; color: #aaa; font-size: 13px; line-height: 1.5; }
+  #settings-dialog output { float: right; color: #7dffa8; }
+  #settings-close { margin-top: 22px; width: 100%; }
+  #connection-controls { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 0 12px 8px; }
+  #connection-controls button { flex: none; padding: 8px 12px; font-size: 14px; }
+  #transport-label { color: #aaa; font-size: 12px; }
+  body.connecting .pad-shell, body.connecting #keyboard { pointer-events: none; opacity: .5; }
+  #pointer-dot { display: none; position: absolute; width: 12px; height: 12px; border: 2px solid #7dffa8; border-radius: 50%; transform: translate(-50%, -50%); pointer-events: none; }
+  #pad { flex: 1; min-width: 0; min-height: 140px; border-radius: 16px; background: #222;
          border: 1px solid #444; display: flex; align-items: center;
          justify-content: center; color: #888; font-size: 15px;
          text-align: center; touch-action: none; user-select: none;
-         -webkit-user-select: none; }
+         -webkit-user-select: none; -webkit-touch-callout: none; position: relative; }
+  #pad.dragging, button.dragging { border-color: #7dffa8; background: #183025; }
+  #drag-state { min-height: 24px; padding: 4px 12px; font-size: 14px; color: #7dffa8; }
+  [data-click="left"] { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
   #keyboard { padding: 10px 12px; }
+  #keyboard label { display: block; margin-bottom: 6px; font-size: 14px; color: #aaa; }
   #typebox { width: 100%; font-size: 18px; padding: 10px; border-radius: 10px;
              border: 1px solid #444; background: #222; color: #eee; }
   .row { display: flex; gap: 8px; margin-top: 8px; }
@@ -26,7 +63,6 @@
            touch-action: manipulation; }
   button:active { background: #444; }
   #hint { padding: 0 12px 12px; font-size: 12px; color: #777; }
-  label { display: block; margin-bottom: 6px; font-size: 13px; color: #aaa; }
   #light { padding: 10px 12px 0; display: none; }
   #light h2 { font-size: 15px; margin: 4px 0 8px; color: #ddd; }
   #light-status { font-size: 13px; color: #aaa; margin: 8px 0 0; white-space: pre-line; }
@@ -36,11 +72,41 @@
 </style>
 </head>
 <body>
+<a id="hub-link" href="/">← Mage Hand hub</a>
 <div id="status">Connecting…</div>
-<div id="pad">Touchpad<br><br>1 finger = move · tap = left click<br>2 fingers = scroll · 2-finger tap = right click</div>
+<div id="pointer-controls">
+  <button id="settings-button" type="button" aria-haspopup="dialog" aria-controls="settings-dialog">⚙ Settings</button>
+  <span id="settings-summary">Touchpad · 100%</span>
+  <span id="screen-size">Whole desktop</span>
+</div>
+<div id="connection-controls">
+  <button id="bluetooth-connect" type="button">Connect Bluetooth</button>
+  <button id="use-wifi" type="button" hidden>Use Wi-Fi</button>
+  <span id="transport-label" role="status">Wi-Fi / Tailscale</span>
+</div>
+<dialog id="settings-dialog" aria-labelledby="settings-title">
+  <h2 id="settings-title" tabindex="-1" autofocus>Remote settings</h2>
+  <label for="pointer-mode">Pointer mode</label>
+  <select id="pointer-mode"><option value="relative">Touchpad</option><option value="screen">Screen map</option></select>
+  <label for="touchpad-dpi">Touchpad sensitivity (DPI) <output id="dpi-value" for="touchpad-dpi">100%</output></label>
+  <input id="touchpad-dpi" type="range" min="25" max="300" step="5" value="100" aria-describedby="dpi-hint">
+  <p id="dpi-hint">Lower for precision, higher for faster movement. Applies to Touchpad mode.</p>
+  <label for="scroll-side">Scroll strip position</label>
+  <select id="scroll-side"><option value="left">Left side</option><option value="right">Right side</option></select>
+  <p>Swipe one finger up or down on the strip to scroll. Your settings are saved on this phone.</p>
+  <button id="settings-close" type="button">Done</button>
+</dialog>
+<div class="pad-shell" id="pad-shell">
+  <div id="scroll-strip" role="region" tabindex="0" aria-label="One-finger scroll area. Swipe up or down.">
+    <span aria-hidden="true">▲</span><span class="scroll-grip" aria-hidden="true"></span><span aria-hidden="true">▼</span>
+  </div>
+  <div id="pad"><div><span id="pad-description">Slide to move across the screen · tap clicks in place</span><br><br>Tap = click · hold, move, lift = drag<br>2 fingers = scroll / right click</div><span id="pointer-dot"></span></div>
+</div>
+<div id="drag-state" role="status" aria-live="polite"></div>
 <div id="keyboard">
   <label for="typebox">Phone keyboard · tap to type and delete</label>
-  <input id="typebox" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+  <input id="typebox" type="text" placeholder="Tap here to type…" autocomplete="on" autocapitalize="sentences" autocorrect="on" spellcheck="true">
+  <div class="row"><button id="clear-typing" type="button">Clear phone text</button></div>
   <div class="row">
     <button data-key="escape">Esc</button>
     <button data-key="tab">Tab</button>
@@ -53,7 +119,7 @@
     <button data-key="right">▶</button>
   </div>
   <div class="row">
-    <button data-click="left">Left click</button>
+    <button data-click="left" aria-pressed="false">Left click / hold</button>
     <button data-click="middle">Middle</button>
     <button data-click="right">Right click</button>
   </div>
@@ -70,11 +136,70 @@
   <input id="temp" type="range" min="2700" max="6500" step="100" value="5000">
   <div id="light-status">Light status unknown.</div>
 </div>
-<div id="hint">Tip: keep this page open — closing it ends the session. The token in the URL is your password; don't share the link.</div>
+<div id="hint">Word suggestions use your phone keyboard. Clear phone text starts a fresh typing context without deleting PC text. Text uses a US keyboard layout; emoji and non-Latin text are not supported. Keep this link private.</div>
 <script>
+(function () {
+  var sent = 0, bleSent = 0, ready = false;
+  var match = location.search.match(/[?&]token=([^&]*)/);
+  var secret = match ? decodeURIComponent(match[1]) : '';
+  window.phoneRemoteDiagnostic = function (kind, message) {
+    if (!secret) return;
+    if (String(kind).indexOf('ble-') === 0) { if (bleSent++ >= 24) return; }
+    else if (sent++ >= 6) return;
+    try {
+      var request = new XMLHttpRequest();
+      request.open('POST', '/diagnostic', true);
+      request.timeout = 4000;
+      request.setRequestHeader('Content-Type', 'application/json');
+      request.setRequestHeader('X-Remote-Token', secret);
+      request.send(JSON.stringify({kind:kind, message:String(message || '').split(secret).join('[redacted]').slice(0,240)}));
+    } catch (ignore) {}
+  };
+  window.addEventListener('error', function (event) {
+    var message = event.message || 'A page script could not load';
+    window.phoneRemoteDiagnostic('startup-error', message);
+    if (!ready) document.getElementById('status').textContent = 'Browser startup error: '+message;
+  }, true);
+  window.addEventListener('securitypolicyviolation', function (event) {
+    window.phoneRemoteDiagnostic('content-policy', event.violatedDirective);
+  });
+  window.phoneRemoteStarted = function () {
+    ready = true;
+    window.phoneRemoteDiagnostic('ready', 'Remote controls initialized');
+  };
+  setTimeout(function () {
+    if (!ready) {
+      document.getElementById('status').textContent = 'Page scripts did not finish loading. Reload this page in Bluefy.';
+      window.phoneRemoteDiagnostic('startup-timeout', 'Controls did not initialize');
+    }
+  }, 8000);
+  window.phoneRemoteDiagnostic('bootstrap', 'Page scripts starting');
+})();
+</script>
+<script src="/ble-transport.js"></script>
+<script>
+(function () {
 const token = new URLSearchParams(location.search).get('token') || '';
+document.getElementById("hub-link").href = "/?token="+encodeURIComponent(token);
+function readPreference(key, fallback) {
+  try { return localStorage.getItem(key) ?? fallback; } catch { return fallback; }
+}
+function savePreference(key, value) {
+  try { localStorage.setItem(key, value); } catch { /* Controls still work without storage. */ }
+}
 const statusEl = document.getElementById('status');
 let connected = false;
+let activeTransport = 'http', connectingBluetooth = false;
+const bluetooth = new window.PhoneBluetooth(() => {
+  if (activeTransport !== 'ble') return;
+  activeTransport = 'ble-offline';
+  pending.length = 0; abandonGesture(); resetBox();
+  document.getElementById('transport-label').textContent = 'Bluetooth disconnected';
+  setStatus(false, 'Bluetooth disconnected — tap Connect Bluetooth to reconnect.');
+}, message => {
+  document.getElementById('transport-label').textContent = message;
+  setStatus(false, message);
+});
 
 function setStatus(ok, msg) {
   statusEl.textContent = msg;
@@ -82,216 +207,479 @@ function setStatus(ok, msg) {
   connected = ok;
 }
 
-// ---- Ordered event queue ----
-// Events go out one at a time, in order. Adjacent pending move/scroll
-// events are combined. If a send fails, the stale pending queue is
-// discarded instead of replaying old input.
-const queue = [];
-let busy = false;
-
-function enqueue(evt) {
-  const last = queue[queue.length - 1];
-  if ((evt.type === 'move' || evt.type === 'scroll') && last && last.type === evt.type) {
-    if (evt.type === 'move') { last.dx += evt.dx; last.dy += evt.dy; }
-    else { last.dy += evt.dy; }
+const pending = [];
+let sending = false;
+function send(evt) {
+  if (connectingBluetooth) return;
+  if (!token) { setStatus(false, 'Open your private link including ?token=…'); return; }
+  const tail = pending[pending.length - 1];
+  if (tail && tail.type === 'position' && evt.type === 'position') {
+    tail.x = evt.x; tail.y = evt.y;
+  } else if (tail && tail.type === evt.type && ['move', 'scroll'].includes(evt.type)) {
+    tail.dy = Math.max(-10000, Math.min(10000, tail.dy + evt.dy));
+    if (evt.type === 'move') tail.dx = Math.max(-10000, Math.min(10000, tail.dx + evt.dx));
   } else {
-    queue.push(evt);
+    if (pending.length >= 100) { pending.length = 0; cancelDrag(true); setStatus(false, 'Connection too slow — try again.'); return; }
+    pending.push(evt);
   }
-  pump();
+  drain();
 }
 
-async function pump() {
-  if (busy || queue.length === 0) return;
-  busy = true;
-  const evt = queue.shift();
+async function drain() {
+  if (sending) return;
+  sending = true;
+  while (pending.length) {
+    const evt = pending.shift();
   try {
+    if (activeTransport.startsWith('ble')) {
+      await bluetooth.send(evt);
+    } else {
     const res = await fetch('/event', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Remote-Token': token },
       body: JSON.stringify(evt),
+      signal: AbortSignal.timeout(5000),
     });
     if (!res.ok) {
-      setStatus(false, 'Server rejected events — check the token in the URL.');
-      queue.length = 0;
-    } else if (!connected) {
-      setStatus(true, 'Connected ✓');
+      pending.length = 0;
+      cancelDrag(true);
+      resetBox();
+      setStatus(false, res.status === 403 ? 'Access denied — reopen your private link.' : 'Input failed — check the PC service.');
+      break;
     }
+    }
+    if (!connected) setStatus(true, 'Connected ✓');
   } catch (e) {
-    setStatus(false, 'Cannot reach server — is it still running?');
-    queue.length = 0;
+    setStatus(false, activeTransport.startsWith('ble') ? e.message : 'Cannot reach server — is it still running?');
+    pending.length = 0;
+    cancelDrag(true);
+    resetBox();
+    break;
   }
-  busy = false;
-  pump();
+  }
+  sending = false;
 }
+
+const queueEvt = send;
 
 // ---- Touchpad ----
-// Fractional movement is accumulated and only whole pixels are sent, so
-// small finger movements are never dropped. Tap window is 450 ms.
 const pad = document.getElementById('pad');
+const pointerMode = document.getElementById('pointer-mode');
+const pointerDot = document.getElementById('pointer-dot');
+const dpiControl = document.getElementById('touchpad-dpi');
+const scrollSide = document.getElementById('scroll-side');
+const scrollStrip = document.getElementById('scroll-strip');
+const settingsDialog = document.getElementById('settings-dialog');
+let scrollPointer = null;
+let desktopSize = {width: 1920, height: 1080};
+let relativeOrigin = null, relativeStarted = false;
+let relativeScale = {x: 1, y: 1};
+function pointAt(touch) {
+  if (pointerMode.value !== 'screen') return;
+  const rect = pad.getBoundingClientRect();
+  const x = Math.max(0, Math.min(1, (touch.clientX - rect.left) / rect.width));
+  const y = Math.max(0, Math.min(1, (touch.clientY - rect.top) / rect.height));
+  pointerDot.style.display = 'block';
+  pointerDot.style.left = `${x * 100}%`; pointerDot.style.top = `${y * 100}%`;
+  send({type: 'position', x: Math.round(x * 65535), y: Math.round(y * 65535)});
+}
+const leftButton = document.querySelector('[data-click="left"]');
+const dragLabel = document.getElementById('drag-state');
+const dragSources = new Set();
+let dragId = null, dragHeartbeat = null, holdTimer = null;
+function paintDrag() {
+  pad.classList.toggle('dragging', !!dragId);
+  leftButton.classList.toggle('dragging', !!dragId);
+  leftButton.setAttribute('aria-pressed', String(!!dragId));
+  dragLabel.textContent = dragId ? 'Dragging · release to drop' : '';
+}
+function startDrag(source) {
+  if (connectingBluetooth) return;
+  if (lastTouches.size) gestureDragged = true;
+  dragSources.add(source);
+  if (!dragId) {
+    dragId = Array.from(crypto.getRandomValues(new Uint32Array(4)), n => n.toString(16).padStart(8, '0')).join('');
+    send({type: 'drag', action: 'start', id: dragId});
+    dragHeartbeat = setInterval(() => {
+      if (dragId) send({type: 'drag', action: 'keepalive', id: dragId});
+    }, 750);
+  }
+  paintDrag();
+}
+function cancelDrag(emergency = false) {
+  clearTimeout(holdTimer); holdTimer = null;
+  const id = dragId;
+  dragId = null; dragSources.clear();
+  clearInterval(dragHeartbeat); dragHeartbeat = null;
+  paintDrag();
+  if (!id) return;
+  const event = {type: 'drag', action: 'end', id};
+  if (emergency) {
+    if (activeTransport.startsWith('ble')) {
+      bluetooth.send(event).catch(() => {});
+      return;
+    }
+    // Best effort on page close; the server lease also releases lost connections.
+    fetch('/event', {method: 'POST', keepalive: true,
+      headers: {'Content-Type': 'application/json', 'X-Remote-Token': token},
+      body: JSON.stringify(event)}).catch(() => {});
+  } else {
+    send(event);
+  }
+}
+function endDrag(source) {
+  dragSources.delete(source);
+  if (!dragSources.size) cancelDrag();
+}
+function clearHold() { clearTimeout(holdTimer); holdTimer = null; }
+const padTouches = e => Array.from(e.touches).filter(t => pad.contains(t.target));
 let lastTouches = new Map(); // id -> {x, y}
-let travel = new Map();      // id -> total px traveled
-let gestureStart = 0, maxFingers = 0, prevCount = 0;
-let remX = 0, remY = 0, remScroll = 0;
-
-function queueMove(dxRaw, dyRaw) {
-  remX += dxRaw; remY += dyRaw;
-  const dx = Math.trunc(remX), dy = Math.trunc(remY);
-  remX -= dx; remY -= dy;
-  if (dx || dy) enqueue({ type: 'move', dx, dy });
-}
-function queueScroll(dyRaw) {
-  remScroll += dyRaw;
-  const dy = Math.trunc(remScroll);
-  remScroll -= dy;
-  if (dy) enqueue({ type: 'scroll', dy });
-}
+let gestureStart = 0, gestureMoved = 0, gestureFingers = 0;
+let gestureDragged = false;
+let remainderX = 0, remainderY = 0, remainderScroll = 0;
 
 pad.addEventListener('touchstart', (e) => {
   e.preventDefault();
-  if (lastTouches.size === 0) {
-    gestureStart = performance.now();
-    maxFingers = 0;
-    travel.clear();
+  if (scrollPointer !== null || settingsDialog.open) return;
+  const touches = padTouches(e);
+  clearHold();
+  if (!lastTouches.size) {
+    resetBox();
+    gestureStart = performance.now(); gestureMoved = 0; gestureFingers = 0;
+    gestureDragged = !!dragId;
+    remainderX = 0; remainderY = 0; remainderScroll = 0;
+    relativeOrigin = touches.length === 1 ? {x: touches[0].clientX, y: touches[0].clientY} : null;
+    relativeStarted = false;
+    const rect = pad.getBoundingClientRect();
+    const sensitivity = Number(dpiControl.value) / 100;
+    relativeScale = {x: (desktopSize.width - 1) / rect.width * sensitivity,
+                     y: (desktopSize.height - 1) / rect.height * sensitivity};
   }
-  maxFingers = Math.max(maxFingers, e.touches.length);
-  for (const t of e.touches) {
-    if (!lastTouches.has(t.identifier)) {
-      lastTouches.set(t.identifier, { x: t.clientX, y: t.clientY });
-      travel.set(t.identifier, 0);
-    }
+  gestureFingers = Math.max(gestureFingers, touches.length);
+  if (touches.length === 1 && gestureFingers === 1) pointAt(touches[0]);
+  if (touches.length === 1 && gestureFingers === 1 && !dragId) {
+    holdTimer = setTimeout(() => {
+      if (lastTouches.size === 1 && gestureMoved < 8) {
+        gestureDragged = true;
+        startDrag('pad');
+      }
+    }, 450);
+  } else if (touches.length > 1 && dragSources.has('pad')) {
+    endDrag('pad');
   }
-  prevCount = e.touches.length;
+  lastTouches.clear();
+  for (const t of touches) lastTouches.set(t.identifier, { x: t.clientX, y: t.clientY });
 }, { passive: false });
 
 pad.addEventListener('touchmove', (e) => {
   e.preventDefault();
-  maxFingers = Math.max(maxFingers, e.touches.length);
-  // A finger left over after a two-finger scroll must not jump the
-  // cursor: when the count drops, re-baseline instead of moving.
-  if (prevCount === 2 && e.touches.length === 1) {
-    const t = e.touches[0];
-    lastTouches.set(t.identifier, { x: t.clientX, y: t.clientY });
-    prevCount = 1;
-    return;
-  }
-  if (e.touches.length === 1) {
-    const t = e.touches[0];
+  if (scrollPointer !== null || settingsDialog.open) return;
+  const touches = padTouches(e);
+  if (touches.length === 1 && gestureFingers === 1) {
+    const t = touches[0];
     const prev = lastTouches.get(t.identifier);
     if (prev) {
-      const dx = t.clientX - prev.x, dy = t.clientY - prev.y;
-      travel.set(t.identifier, (travel.get(t.identifier) || 0) + Math.abs(dx) + Math.abs(dy));
-      queueMove(dx, dy);
-      lastTouches.set(t.identifier, { x: t.clientX, y: t.clientY });
-    }
-  } else if (e.touches.length === 2) {
-    let my = 0, n = 0;
-    for (const t of e.touches) {
-      const prev = lastTouches.get(t.identifier);
-      if (prev) {
-        const dx = t.clientX - prev.x, dy = t.clientY - prev.y;
-        travel.set(t.identifier, (travel.get(t.identifier) || 0) + Math.abs(dx) + Math.abs(dy));
-        my += dy; n++;
+      const rawX = t.clientX - prev.x, rawY = t.clientY - prev.y;
+      gestureMoved += Math.abs(rawX) + Math.abs(rawY);
+      if (gestureMoved >= 8) clearHold();
+      if (pointerMode.value === 'screen') pointAt(t);
+      else {
+        let moveX = rawX, moveY = rawY;
+        if (!relativeStarted) {
+          const fromStartX = t.clientX - relativeOrigin.x;
+          const fromStartY = t.clientY - relativeOrigin.y;
+          if (dragId) {
+            relativeStarted = true;
+          } else if (Math.hypot(fromStartX, fromStartY) >= 4) {
+            relativeStarted = true;
+            moveX = fromStartX; moveY = fromStartY;
+          } else {
+            moveX = 0; moveY = 0; // A slightly shaky tap must still click in place.
+          }
+        }
+        remainderX += moveX * relativeScale.x;
+        remainderY += moveY * relativeScale.y;
+        const dx = Math.trunc(remainderX), dy = Math.trunc(remainderY);
+        remainderX -= dx; remainderY -= dy;
+        if (dx || dy) queueEvt({type: 'move', dx, dy});
       }
       lastTouches.set(t.identifier, { x: t.clientX, y: t.clientY });
     }
-    if (n) queueScroll(my / n);
+  } else if (touches.length === 2 && !dragId) {
+    // Two-finger drag = scroll, using midpoint movement.
+    let my = 0, travel = 0, n = 0;
+    for (const t of touches) {
+      const prev = lastTouches.get(t.identifier);
+      if (prev) {
+        const dx = t.clientX - prev.x, dy = t.clientY - prev.y;
+        my += dy; travel += Math.abs(dx) + Math.abs(dy); n++;
+      }
+      lastTouches.set(t.identifier, { x: t.clientX, y: t.clientY });
+    }
+    if (n) {
+      remainderScroll += my / n;
+      const dy = Math.trunc(remainderScroll);
+      remainderScroll -= dy;
+      gestureMoved += travel / n;
+      if (dy) queueEvt({ type: 'scroll', dy });
+    }
   }
-  prevCount = e.touches.length;
 }, { passive: false });
-
-function endGesture(cancelled) {
-  const quick = performance.now() - gestureStart < 450;
-  // A pinch moves each finger a lot even when the midpoint stays still,
-  // so judge taps by individual finger travel, not midpoint movement.
-  let maxTravel = 0;
-  for (const v of travel.values()) maxTravel = Math.max(maxTravel, v);
-  if (!cancelled && quick && maxTravel < 20 && maxFingers >= 1) {
-    if (maxFingers === 1) enqueue({ type: 'click', button: 'left' });
-    else if (maxFingers >= 2) enqueue({ type: 'click', button: 'right' });
-  }
-  lastTouches.clear();
-  travel.clear();
-  prevCount = 0;
-}
 
 pad.addEventListener('touchend', (e) => {
   e.preventDefault();
-  if (e.touches.length === 0) endGesture(false);
-  else prevCount = e.touches.length;
+  if (scrollPointer !== null || settingsDialog.open) return;
+  const touches = padTouches(e);
+  clearHold();
+  const wasDragging = gestureDragged || !!dragId;
+  if (touches.length === 0 && dragSources.has('pad')) endDrag('pad');
+  const quick = performance.now() - gestureStart < 450;
+  if (!wasDragging && quick && gestureMoved < 12 && touches.length === 0) {
+    if (gestureFingers === 1) send({ type: 'click', button: 'left' });
+    else if (gestureFingers === 2) send({ type: 'click', button: 'right' });
+  }
+  lastTouches.clear();
+  for (const t of touches) lastTouches.set(t.identifier, { x: t.clientX, y: t.clientY });
 }, { passive: false });
+pad.addEventListener('touchcancel', () => {
+  clearHold(); endDrag('pad'); lastTouches.clear(); gestureFingers = 0;
+});
+pad.addEventListener('contextmenu', e => e.preventDefault());
 
-pad.addEventListener('touchcancel', (e) => {
+let leftPointer = null;
+leftButton.addEventListener('pointerdown', e => {
+  if (e.button !== 0 || leftPointer !== null) return;
   e.preventDefault();
-  endGesture(true);
-}, { passive: false });
-
-// ---- Keyboard ----
-// iOS may fire no deletion event for Backspace on an empty field, so the
-// field always holds an invisible zero-width character behind the caret.
-// That character is stripped before anything is sent, and the field is
-// reset to it after every typing or deletion step.
-const ZW = '\u200b';
-const box = document.getElementById('typebox');
-box.value = ZW;
-let composing = false;
-
-function resetBox() { box.value = ZW; }
-
-function normalizeText(text) {
-  return text
-    .replace(/[‘’]/g, "'").replace(/[“”]/g, '"')
-    .replace(/[—–]/g, '-').replace(/…/g, '...')
-    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
-    .replace(/[^\x00-\x7F]/g, '');
-}
-
-function sendBoxText() {
-  const raw = box.value.replaceAll(ZW, '');
-  const text = normalizeText(raw);
-  if (text) enqueue({ type: 'type', text });
+  leftPointer = e.pointerId;
   resetBox();
+  leftButton.setPointerCapture(e.pointerId);
+  startDrag('button');
+});
+function releaseLeft(e) {
+  if (e.pointerId !== leftPointer) return;
+  leftPointer = null;
+  endDrag('button');
 }
+for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+  leftButton.addEventListener(event, releaseLeft);
+}
+leftButton.addEventListener('contextmenu', e => e.preventDefault());
+leftButton.addEventListener('click', e => {
+  e.preventDefault();
+  if (e.detail === 0) send({type: 'click', button: 'left'}); // keyboard/accessibility activation
+});
+function abandonGesture() {
+  clearHold(); lastTouches.clear(); gestureFingers = 0; leftPointer = null;
+  stopScroll();
+  cancelDrag(true);
+}
+window.addEventListener('pagehide', abandonGesture);
+window.addEventListener('blur', abandonGesture);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) abandonGesture();
+});
 
+// The scroll strip owns its pointer, even when a finger drifts onto the pad.
+function stopScroll() {
+  const pointer = scrollPointer;
+  scrollPointer = null;
+  scrollStrip.classList.remove('active');
+  if (pointer && scrollStrip.hasPointerCapture(pointer.id)) scrollStrip.releasePointerCapture(pointer.id);
+}
+scrollStrip.addEventListener('pointerdown', e => {
+  if (e.button !== 0 || scrollPointer !== null || settingsDialog.open) return;
+  e.preventDefault();
+  abandonGesture(); resetBox();
+  scrollPointer = {id: e.pointerId, y: e.clientY, remainder: 0};
+  scrollStrip.setPointerCapture(e.pointerId);
+  scrollStrip.classList.add('active');
+});
+scrollStrip.addEventListener('pointermove', e => {
+  if (!scrollPointer || e.pointerId !== scrollPointer.id) return;
+  e.preventDefault();
+  scrollPointer.remainder += e.clientY - scrollPointer.y;
+  scrollPointer.y = e.clientY;
+  const dy = Math.trunc(scrollPointer.remainder);
+  scrollPointer.remainder -= dy;
+  if (dy) send({type: 'scroll', dy: Math.max(-10000, Math.min(10000, dy))});
+});
+for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+  scrollStrip.addEventListener(event, e => {
+    if (scrollPointer && e.pointerId === scrollPointer.id) stopScroll();
+  });
+}
+scrollStrip.addEventListener('contextmenu', e => e.preventDefault());
+scrollStrip.addEventListener('keydown', e => {
+  const amount = {ArrowUp: -48, ArrowDown: 48, PageUp: -240, PageDown: 240}[e.key];
+  if (amount) { e.preventDefault(); abandonGesture(); resetBox(); send({type: 'scroll', dy: amount}); }
+});
+
+// ---- Keyboard: phone's own keyboard via the text field ----
+const box = document.getElementById('typebox');
+// iOS may emit no delete event for an empty field. Keep one invisible
+// character behind the caret so the phone's Delete key always has a target.
+const sentinel = '\u200b';
+let composing = false;
+let mirroredText = '';
+let phoneText = '';
+function resetBox() {
+  mirroredText = '';
+  phoneText = '';
+  box.value = sentinel;
+  box.setSelectionRange(box.value.length, box.value.length);
+}
+function sendText() {
+  const text = box.value.split(sentinel).join('');
+  const punctuation = {'’': "'", '‘': "'", '“': '"', '”': '"', '—': '-', '–': '-', '…': '...', '\u00a0': ' '};
+  const normalize = value => value.replace(/[’‘“”—–…\u00a0]/g, ch => punctuation[ch])
+    .normalize('NFKD').replace(/[^\x20-\x7e\n\r\t]/g, '');
+  const next = normalize(text);
+  let common = 0;
+  while (common < mirroredText.length && common < next.length && mirroredText[common] === next[common]) common++;
+  const remove = mirroredText.length - common, added = next.slice(common);
+  if (remove) send({type: 'edit', remove, text: added.slice(0, 1024)});
+  for (let offset = remove ? 1024 : 0; offset < added.length; offset += 1024) {
+    send({type: 'type', text: added.slice(offset, offset + 1024)});
+  }
+  mirroredText = next;
+  phoneText = text;
+  // Keep native word context in the field; resetting on every character
+  // suppresses iOS suggestions and loses autocorrection replacements.
+  if (!box.value.startsWith(sentinel)) {
+    const start = box.selectionStart, end = box.selectionEnd;
+    box.value = sentinel + text;
+    box.setSelectionRange(start + 1, end + 1);
+  }
+  if (text.length > 512) {
+    const tail = text.slice(-256);
+    box.value = sentinel + tail;
+    mirroredText = normalize(tail);
+    phoneText = tail;
+    box.setSelectionRange(box.value.length, box.value.length);
+  }
+}
+const emptyTyping = () => box.value.split(sentinel).join('') === '';
+box.addEventListener('input', (e) => {
+  if (e.isComposing || composing) return;
+  if (e.inputType === 'deleteContentBackward' && !mirroredText && !phoneText) {
+    send({ type: 'key', key: 'backspace' });
+    resetBox();
+  } else {
+    sendText();
+  }
+});
 box.addEventListener('compositionstart', () => { composing = true; });
-box.addEventListener('compositionend', () => {
-  composing = false;
-  sendBoxText();
-});
-
-// Cancelable deletion: keep the sentinel, send Backspace to the PC.
+box.addEventListener('compositionend', () => { composing = false; sendText(); });
 box.addEventListener('beforeinput', (e) => {
-  if (e.inputType && e.inputType.startsWith('delete')) {
+  if (!composing && e.inputType === 'deleteContentBackward' && emptyTyping() && e.cancelable) {
     e.preventDefault();
-    enqueue({ type: 'key', key: 'backspace' });
+    send({ type: 'key', key: 'backspace' });
     resetBox();
   }
 });
-
-box.addEventListener('input', () => {
-  if (composing) return;
-  // Fallback path: if the sentinel is gone, a deletion happened.
-  if (!box.value.includes(ZW)) {
-    enqueue({ type: 'key', key: 'backspace' });
-    resetBox();
-    return;
-  }
-  sendBoxText();
-});
-
 box.addEventListener('keydown', (e) => {
-  if (e.key === 'Backspace' && box.value === ZW) {
-    enqueue({ type: 'key', key: 'backspace' });
+  if (e.isComposing || composing) return;
+  if (e.key === 'Backspace' && emptyTyping()) {
+    e.preventDefault(); send({ type: 'key', key: 'backspace' }); resetBox();
   }
-  if (e.key === 'Enter') {
-    enqueue({ type: 'key', key: 'enter' });
+  if (e.key === 'Enter') { e.preventDefault(); send({ type: 'key', key: 'enter' }); resetBox(); }
+});
+box.addEventListener('focus', () => { if (!composing && !box.value) resetBox(); });
+box.addEventListener('click', () => {
+  if (!composing && emptyTyping()) box.setSelectionRange(box.value.length, box.value.length);
+});
+resetBox();
+document.getElementById('clear-typing').addEventListener('click', () => { resetBox(); box.focus(); });
+// The new preference starts existing screen-map users in the revised touchpad.
+pointerMode.value = readPreference('phone-remote-pointer-v2', 'relative') === 'screen' ? 'screen' : 'relative';
+const savedDpi = Number(readPreference('phone-remote-dpi', '100'));
+dpiControl.value = Number.isFinite(savedDpi) ? Math.min(300, Math.max(25, savedDpi)) : 100;
+scrollSide.value = readPreference('phone-remote-scroll-side', 'left') === 'right' ? 'right' : 'left';
+function paintSettings() {
+  document.getElementById('dpi-value').value = `${dpiControl.value}%`;
+  dpiControl.disabled = pointerMode.value !== 'relative';
+  document.getElementById('settings-summary').textContent = pointerMode.value === 'screen'
+    ? 'Screen map' : `Touchpad · ${dpiControl.value}%`;
+  document.getElementById('pad-shell').classList.toggle('scroll-right', scrollSide.value === 'right');
+}
+function updatePointerMode() {
+  abandonGesture(); resetBox();
+  document.body.classList.toggle('screen-map', pointerMode.value === 'screen');
+  document.getElementById('pad-description').textContent = pointerMode.value === 'screen'
+    ? 'Touch anywhere to point there on the screen' : 'Slide to move across the screen · tap clicks in place';
+  pointerDot.style.display = 'none';
+  savePreference('phone-remote-pointer-v2', pointerMode.value);
+  paintSettings();
+}
+pointerMode.addEventListener('change', updatePointerMode);
+dpiControl.addEventListener('input', () => {
+  abandonGesture();
+  savePreference('phone-remote-dpi', dpiControl.value);
+  paintSettings();
+});
+scrollSide.addEventListener('change', () => {
+  abandonGesture();
+  savePreference('phone-remote-scroll-side', scrollSide.value);
+  paintSettings();
+});
+document.getElementById('settings-button').addEventListener('click', e => {
+  e.preventDefault(); e.stopPropagation();
+  abandonGesture(); settingsDialog.showModal();
+  // Keep initial dialog focus off native selects: Safari can open their
+  // picker when a touch-triggered dialog automatically focuses one.
+  document.getElementById('settings-title').focus({preventScroll: true});
+});
+document.getElementById('settings-close').addEventListener('click', () => settingsDialog.close());
+settingsDialog.addEventListener('click', e => {
+  if (e.target !== settingsDialog) return;
+  const rect = settingsDialog.getBoundingClientRect();
+  if (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom) settingsDialog.close();
+});
+updatePointerMode();
+
+function applyScreen(info) {
+  if (!info.screen) return;
+  desktopSize = info.screen;
+  document.body.style.setProperty('--screen-ratio', `${desktopSize.width}/${desktopSize.height}`);
+  document.getElementById('screen-size').textContent = `${desktopSize.width} × ${desktopSize.height}`;
+}
+document.getElementById('bluetooth-connect').addEventListener('click', async () => {
+  if (connectingBluetooth) return;
+  abandonGesture(); pending.length = 0;
+  connectingBluetooth = true;
+  document.body.classList.add('connecting');
+  const button = document.getElementById('bluetooth-connect');
+  button.disabled = true;
+  document.getElementById('transport-label').textContent = 'Choose Mage Hand or your PC and allow Bluetooth pairing…';
+  try {
+    const info = await bluetooth.connect(token);
+    activeTransport = 'ble';
+    applyScreen(info); resetBox();
+    document.getElementById('transport-label').textContent = 'Bluetooth · '+(bluetooth.device.name || 'Phone Remote')+(bluetooth.fast ? ' · Low latency' : ' · Compatibility');
+    document.getElementById('use-wifi').hidden = false;
+    setStatus(true, 'Connected ✓ · Bluetooth');
+  } catch (error) {
+    document.getElementById('transport-label').textContent = activeTransport === 'http' ? 'Wi-Fi / Tailscale' : 'Bluetooth disconnected';
+    setStatus(false, error.message || 'Bluetooth connection failed.');
+  } finally {
+    connectingBluetooth = false; button.disabled = false;
+    document.body.classList.remove('connecting');
   }
+});
+document.getElementById('use-wifi').addEventListener('click', async () => {
+  abandonGesture(); pending.length = 0;
+  await Promise.race([bluetooth.finish(), new Promise(resolve => setTimeout(resolve,2000))]);
+  activeTransport = 'http'; bluetooth.disconnect(); resetBox();
+  document.getElementById('transport-label').textContent = 'Wi-Fi / Tailscale';
+  document.getElementById('use-wifi').hidden = true;
+  setStatus(true, 'Wi-Fi selected — keep Tailscale connected.');
 });
 
 // ---- Buttons ----
 document.querySelectorAll('[data-key]').forEach(b =>
-  b.addEventListener('click', () => enqueue({ type: 'key', key: b.dataset.key })));
-document.querySelectorAll('[data-click]').forEach(b =>
-  b.addEventListener('click', () => enqueue({ type: 'click', button: b.dataset.click })));
+  b.addEventListener('click', () => { send({ type: 'key', key: b.dataset.key }); resetBox(); }));
+document.querySelectorAll('[data-click]:not([data-click="left"])').forEach(b =>
+  b.addEventListener('click', () => { send({ type: 'click', button: b.dataset.click }); resetBox(); }));
 
 // ---- Litra Beam ----
 // The light lives on the server's host (USB or Bluetooth via litra-ctl);
@@ -359,19 +747,34 @@ tempEl.addEventListener('change', () => {
   sendLight({ temperature_k: parseInt(tempEl.value, 10) });
 });
 
-// Initial health check (token-gated, like events).
-fetch('/health', { headers: { 'X-Remote-Token': token } }).then(r => r.json()).then(d => {
-  if (d.ok) {
-    setStatus(true, 'Connected ✓ · backend: ' + d.backend);
-    if (d.light_available) {
-      lightEl.style.display = 'block';
-      brightnessValEl.textContent = brightnessEl.value + '%';
-      tempValEl.textContent = tempEl.value + ' K';
-      refreshLightStatus();
-    }
+
+// Initial health check.
+const healthController = new AbortController();
+const healthTimer = setTimeout(() => healthController.abort(), 5000);
+fetch('/health', { headers: { 'X-Remote-Token': token }, signal: healthController.signal }).then(r => {
+  if (r.status === 403) throw new Error('Page loaded, but the access token is missing or incorrect. Open the complete private QR link.');
+  if (!r.ok) throw new Error('Page loaded, but the input service is not ready.');
+  return r.json();
+}).then(d => {
+  applyScreen(d);
+  if (d.light_available) {
+    lightEl.style.display = "block";
+    brightnessValEl.textContent = brightnessEl.value + "%";
+    tempValEl.textContent = tempEl.value + " K";
+    refreshLightStatus();
   }
-  else setStatus(false, 'Server rejected the token — check the link.');
-}).catch(() => setStatus(false, 'Cannot reach server — is it still running?'));
+  setStatus(true, 'Connected ✓ · backend: ' + d.backend);
+}).catch(error => setStatus(false, error.message?.startsWith('Page loaded') ? error.message : 'Page could not reach the input service. Keep Tailscale on while opening the link.'))
+  .finally(() => clearTimeout(healthTimer));
+if (new URLSearchParams(location.search).has('test')) {
+  window.phoneRemoteTest = {
+    get desktopSize() { return desktopSize; }, get sending() { return sending; },
+    get pending() { return pending.length; }, get activeTransport() { return activeTransport; },
+    get leftPointer() { return leftPointer; }, startDrag
+  };
+}
+window.phoneRemoteStarted();
+})();
 </script>
 </body>
 </html>

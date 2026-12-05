@@ -4,7 +4,7 @@
 Starts server.py on localhost with a throwaway token file and checks:
 private-link routing (?token=...), token gating on /event and /health,
 validation rejections, and event dispatch. Does not inject real input
-(the test VM has no input backend, so it exercises the dry-run path).
+(the subprocess explicitly uses --dry-run, even on a desktop with evdev).
 
 Also checks the Mage Hand Hub (v1): / serves hub.html, /remote.html
 still serves the touchpad/keyboard page, and the device registry
@@ -70,7 +70,8 @@ if "-status" in args:
     print("Brightness: 80%")
     print("Temperature: 5000K")
 elif "-list" in args:
-    print("aa:bb:cc:dd:ee:ff")
+    print("Discovered Litra Beams:")
+    print("Serial Number: aa:bb:cc:dd:ee:ff, Path: /dev/hidraw-test")
 else:
     print("ok")
 '''
@@ -89,9 +90,12 @@ def main():
     # Keep the registry in the temp dir so the test never writes into
     # the workspace copy's devices.json.
     env["PHONE_REMOTE_DEVICES_FILE"] = os.path.join(tmp, "devices.json")
+    # Discovery must stay simulated even when bleak is installed on the host.
+    Path(tmp, "bleak.py").write_text("raise ImportError('Disabled in regression tests')\n")
+    env["PYTHONPATH"] = tmp + os.pathsep + env.get("PYTHONPATH", "")
     proc = subprocess.Popen(
         [sys.executable, str(HERE / "server.py"),
-         "--host", "127.0.0.1", "--port", str(PORT)],
+         "--host", "127.0.0.1", "--port", str(PORT), "--dry-run"],
         cwd=HERE, env=env, stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT, text=True)
     try:
@@ -137,7 +141,7 @@ def main():
                       data={"type": "move", "dx": 99999, "dy": 0})
         check("POST oversized move rejected", code == 400)
         code, _ = req("/event", token=TOKEN,
-                      data={"type": "type", "text": "x" * 1001})
+                      data={"type": "type", "text": "x" * 1025})
         check("POST overlong text rejected", code == 400)
         code, _ = req("/event", token=TOKEN, data={"type": "bogus"})
         check("POST unknown type rejected", code == 400)
