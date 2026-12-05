@@ -1,0 +1,20 @@
+[Unit]
+Description=Mage Hand optional encrypted Bluetooth transport
+Requires=phone-remote.service
+After=phone-remote.service
+
+[Service]
+Type=simple
+Environment=PHONE_REMOTE_BLE_ADAPTER=hci0
+EnvironmentFile=-%h/.config/phone-remote/bluetooth.env
+ExecStart=/usr/bin/python3 %h/phone-remote/ble_bridge.py --adapter ${PHONE_REMOTE_BLE_ADAPTER} --name "Mage Hand"
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=read-only
+RestrictAddressFamilies=AF_INET AF_UNIX
+UMask=0077
+
+[Install]
+WantedBy=default.target

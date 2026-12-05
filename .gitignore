@@ -1,3 +1,11 @@
 __pycache__/
 *.pyc
 devices.json
+.env
+*.env
+.venv/
+.pytest_cache/
+node_modules/
+*.log
+*-qr.png
+*-qr.jpg

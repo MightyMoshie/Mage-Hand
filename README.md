@@ -1,5 +1,43 @@
 # Phone Remote — phone as keyboard + touchpad over Tailscale
 
+## Hub integration and preserved remote controls
+
+The integration branch combines the Mage Hand Hub/Litra features with the
+later Debian remote: hold-to-drag with automatic button release, screen-scaled
+relative pointing, optional absolute Screen map, 25–300% sensitivity, a movable
+one-handed scroll strip, predictive text/autocorrection, and phone Backspace.
+Settings and typing context are preserved. The touchpad page includes the Litra
+controls and a token-preserving link back to the hub.
+
+`server.py` owns input injection and its drag lease. `hub.py` adds device/Litra
+routes through the same authenticated HTTP handler. Light calls have their own
+lock so a slow light command cannot stall pointer or keyboard input. Health
+responses retain screen geometry as well as light availability. Loopback port
+8765 supports a private HTTPS proxy and the optional BLE input bridge.
+
+The optional `ble_bridge.py`, `ble-transport.js`, and
+`phone-remote-bluetooth.service` preserve the experimental Bluefy transport.
+The BLE unit is not enabled by normal HTTP setup. Configure its controller
+address in `~/.config/phone-remote/bluetooth.env` as
+`PHONE_REMOTE_BLE_ADAPTER=YOUR_CONTROLLER_MAC` and adjust its executable path.
+Bluetooth remote reliability and real iPhone latency are still unresolved.
+Compact motion requires explicitly adding `--fast-motion` to the BLE unit.
+Litra controls still use the node's HTTP API, including while remote input uses
+BLE; they need network connectivity.
+
+Bluefy needs the private HTTPS page. Print that link with:
+
+```sh
+python3 show-url.py --bluetooth --https-base https://YOUR-PRIVATE-TAILNET-HOST/
+```
+
+`PHONE_REMOTE_HTTPS_URL` can supply the HTTPS base instead. This does not
+configure HTTPS hosting; a private proxy to loopback must already be set up.
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for branches/review and
+[the integration handoff](docs/INTEGRATION_HANDOFF.md) for Muse's test/deployment
+checklist. These changes have not replaced the existing Debian installation.
+
 No app install needed: a Python server on the PC serves a phone web page
 and injects mouse/keyboard events. Open the page in the phone browser.
 
@@ -8,7 +46,8 @@ Files:
 - `server.py` — serves the phone page, validates and injects events.
 - `hub.html` — the Mage Hand home page: "This PC" tile, one tile per
   registered device, and an Add tile with a discovery sheet.
-- `devices.json` — the device registry (created on first add; see Hub).
+- `~/.config/phone-remote/devices.json` — per-user device registry (created on
+  first add; `PHONE_REMOTE_DEVICES_FILE` overrides it).
 - `remote.html` — the phone UI: touchpad, phone keyboard input, click
   and special-key buttons.
 - `show-url.py` — prints the private connection link (contains the
@@ -26,8 +65,7 @@ Files:
 
 2. Pick an input backend (the server auto-detects, in this order):
    - **evdev/uinput — recommended, works on Wayland and X11.** It
-     creates two virtual devices, `Phone Remote Mouse` and
-     `Phone Remote Keyboard`.
+     creates a relative mouse, an absolute screen pointer, and a keyboard.
      `sudo apt install python3-evdev`
      Access to `/dev/uinput` is required. On the deploying machine this
      was already granted by an existing Steam udev rule, so no
@@ -97,10 +135,13 @@ How to add a device:
    be added before litra-ctl is installed, and its tile shows it as
    unavailable until the tool is there.
 
-Devices are stored in `devices.json` next to `server.py`
+Devices are stored in `~/.config/phone-remote/devices.json`
 (`{id, name, kind, address, driver}`); a missing or corrupt file
 just starts empty, and saves are atomic. `PHONE_REMOTE_DEVICES_FILE`
-overrides the path.
+overrides the path. When the new default is absent, the old `devices.json`
+beside `server.py` is read as a fallback and copied into the configuration
+location on the next successful edit. The original is kept. Failed saves
+restore the previous in-memory list.
 
 Endpoints (all token-gated, same token as `/event`):
 `GET /devices`, `POST /devices` (add `{kind, name, address}`; kinds
@@ -197,6 +238,31 @@ now — a BLE device with no driver gets a tile that says so, and BLE
 scanning needs the optional `bleak` package on the node.
 
 ## What was verified
+
+Integration checks on December 5:
+
+- All 49 hub/server checks, using explicit `--dry-run` input and a simulated
+  Litra CLI with the actual labeled discovery output format.
+- Recorder-only input and drag-lease regressions; keyboard injection is mocked.
+- Simulated BLE protocol, ordering, compact motion, and failure handling.
+- Mobile Chromium checks for the preserved controls, hub discovery/add,
+  light commands, escaping, navigation, and simulated Bluetooth.
+- Integration checks for registry rollback, legacy registry fallback, and a
+  slow light call alongside independent pointer input.
+
+Run `python3 verify.py` and `python3 verify-integration.py` for the hardware-free
+HTTP checks. `verify-input.py` additionally needs Python evdev for its mocked
+translation checks. `verify-bluetooth.py` needs the BlueZ Python D-Bus/GI
+packages but does not pair devices or inject input. With Playwright and Chromium
+installed, `python3 smoke-ui.py` starts its own localhost dry-run instance, fake
+light and registry, and runs the browser suites. Set `PHONE_REMOTE_CHROMIUM` if
+using an existing Chromium executable. Do not aim the individual browser scripts
+at a production instance; use this isolated runner.
+
+Real Litra hardware has not been tested on this Debian PC: `litra-ctl` and the
+optional `bleak` scanner are absent, and the light is on another machine or not
+connected yet. CLI discovery was checked against the upstream implementation:
+https://github.com/jslay88/go-litra-beam/blob/main/cmd/litra-ctl/main.go
 
 - **On the Debian box (Oct 30, per the changelog):** 15 native Wayland
   input checks passed (all clicks, both scroll directions, 8 special

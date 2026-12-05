@@ -69,6 +69,7 @@
 </div>
 <div id="hint">Tip: the private link (with the token) is your password; don't share it. Devices must be paired to the node — the phone is only the remote.</div>
 <script>
+(function () {
 const token = new URLSearchParams(location.search).get('token') || '';
 const gridEl = document.getElementById('grid');
 const sheetEl = document.getElementById('sheet');
@@ -270,6 +271,7 @@ document.getElementById('close-sheet').addEventListener('click', () => {
 });
 
 loadDevices();
+})();
 </script>
 </body>
 </html>

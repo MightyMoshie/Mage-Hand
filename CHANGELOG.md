@@ -1,5 +1,30 @@
 # Phone Remote change log
 
+## Hub / Debian controls integration — December 5, 2026
+
+Prepared on `codex/hub-litra-integration` from `322fbaa`; Muse can review and
+merge these changes into the canonical Mage-Hand repository.
+
+- Preserved the later relative/absolute touchpad modes, DPI sensitivity,
+  left/right scroll strip, hold-to-drag and automatic release lease, predictive
+  corrections, typing context, and phone Backspace alongside the new hub.
+- Split device/Litra routing into `hub.py`, inheriting the input handler's
+  authentication/routing protections and retaining geometry in health replies.
+  Light calls no longer share the pointer/keyboard lock.
+- Fixed real litra-ctl discovery: parse `Serial Number: …, Path: …` rows,
+  exclude headings/paths, support older bare serials, and remove duplicates.
+- Preserve registry state after failed saves; store state under the user config
+  directory and retain a fallback for existing adjacent devices.json files.
+- Added optional BLE input transport and its existing protocol regressions.
+  BLE is still experimental; no stable-phone or radio-latency claim is made.
+- Keep the hub in a private JavaScript scope to tolerate browser-injected names.
+- Added explicit `--dry-run` mode. Regression/browser suites use temporary
+  tokens, fake lighting, isolated registries, and no physical BLE discovery.
+- Added branch/review guidance and a handoff for practical testing with Muse.
+
+No production service, pairing, physical light, or public main branch was
+changed by these local integration tests.
+
 ## Mage Hand Hub v1 — December 4, 2026
 
 The private link now opens a home page instead of going straight to
